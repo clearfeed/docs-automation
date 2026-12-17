@@ -1,0 +1,5 @@
+{
+  "_comment": "Issues matching any rule here are never documented. They still appear in the weekly report with the reason. 'keys' = exact Linear keys; 'text_patterns' = regexes matched against issue title, parent title and labels.",
+  "keys": [],
+  "text_patterns": ["\\bMSW\\b"]
+}

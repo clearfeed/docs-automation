@@ -1,0 +1,71 @@
+name: weekly-docs
+
+on:
+  schedule:
+    - cron: "30 11 * * 5"     # every Friday 11:30 UTC = 5:00 PM IST
+  workflow_dispatch:          # manual "Run workflow" button
+    inputs:
+      limit:
+        description: "Only process the first N issues (testing)"
+        required: false
+      execute:
+        description: "Raise draft PRs (false = plan + report only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write             # to commit reports/<date>/ back to this repo
+
+concurrency: weekly-docs      # never run two at once
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4     # includes earlier reports/, used to find the previous run's window
+
+      - name: Clone docs repo + source repos
+        env:
+          GH_TOKEN: ${{ secrets.CROSS_REPO_TOKEN }}
+        run: |
+          for r in new-docs app-server clearfeed-ui atlas clearfeed-ds integrations portal web-chat; do
+            gh repo clone clearfeed/$r
+          done
+          # let the AI push branches / open draft PRs in new-docs as the token's user
+          git -C new-docs remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/clearfeed/new-docs.git"
+          git -C new-docs config user.name "docs-automation"
+          git -C new-docs config user.email "docs-automation@users.noreply.github.com"
+
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Collect, plan, (draft PRs), report
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ secrets.CROSS_REPO_TOKEN }}
+          LIMIT: ${{ inputs.limit }}
+          EXECUTE: ${{ github.event_name == 'schedule' || inputs.execute }}
+        run: |
+          args=""
+          [ -n "$LIMIT" ] && args="$args --limit $LIMIT"
+          [ "$EXECUTE" = "true" ] && args="$args --execute"
+          python run_weekly.py $args
+
+      - name: Commit report folder
+        run: |
+          git config user.name "docs-automation"
+          git config user.email "docs-automation@users.noreply.github.com"
+          git add reports/
+          git commit -m "Weekly docs report $(date -u +%F)" || echo "nothing to commit"
+          git push
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: weekly-report
+          path: reports/

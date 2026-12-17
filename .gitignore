@@ -1,0 +1,12 @@
+.env
+__pycache__/
+# the cloned repos are fetched fresh in CI; don't commit them
+/new-docs/
+/app-server/
+/clearfeed-ui/
+/atlas/
+/clearfeed-ds/
+/integrations/
+/portal/
+/web-chat/
+reports/test-run/

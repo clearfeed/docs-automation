@@ -1,0 +1,500 @@
+====================================================================================================
+[1] APP-13166
+Summary: Delete API for Messages Posted via ClearFeed API
+Parent: 
+--- Description ---
+Aditya shared feedback and a feature request regarding the use of ClearFeed API for internal automation. Currently, there is no way to delete or edit messages posted via the API, which poses a problem when incorrect messages are sent. Aditya suggests adding an API endpoint for deleting or editing messages and a Delete option in the web app for replies posted via the API. Joydeep confirmed that work is underway to allow deletion of Slack messages posted by ClearFeed through the web app and noted the need for a delete API for messages, promising to provide an ETA soon.
+
+---
+
+Aditya - Hi `@Sachin`, sharing some feedback and a feature request from our side.
+
+*How we’re using ClearFeed:* we’ve built an internal automation on top of the ClearFeed API. It watches requests in our Clients_implementation collection and replies to clients through `POST /v1/rest/requests/:id/message`, e.g. a quick acknowledgement when a client message has gone unanswered, especially outside our working hours. The plan is to extend it to more types of replies over time.
+
+*The gap:* once a message is posted this way, there’s no way to delete (or edit) it.
+• The API has no delete or edit endpoint for messages
+• In the web app, the Delete option doesn’t show up for these replies
+• In Slack they’re posted by the ClearFeed app, so we can’t delete them from Slack either
+So if a reply goes out wrong (wrong wording, wrong thread, or no longer needed because a teammate already answered), it stays in the client’s channel and we can’t take it back. This is an essential feature for us, and it’s what’s stopping us from using ClearFeed for automated replies at scale. (We’d rather not connect individual Slack accounts for this, since these are automated replies.)
+
+*What would help:*
+
+1. An API endpoint to delete (ideally also edit) a message posted via the API
+2. A Delete option in the web app / triage thread for replies posted via the API
+   Is this on the roadmap, or is there a workaround we’re missing?
+
+cc `@Joydeep` `@Lalit Indoria`
+
+↪ Joydeep - yes - we can fill out these gaps.
+
+one of these is already being worked on or would have been scheduled shortly - to delete any Slack message posted by ClearFeed via the webapp. the url would have to be given.
+
+↪ Joydeep - the second also makes sense (delete api for messages) - let me note that down as well and provide an ETA in sometime
+
+---
+
+This issue was created for the [request](<https://clearfeed.slack.com/archives/C07QYPCF14M/p1795801772929199>) in Slack by Joydeep in [#clearfeed-zenskar](<https://clearfeed.slack.com/archives/C07QYPCF14M>). **Note:** All public replies on this issue will be sent to Slack thread, and any replies sent on Slack will be posted here. View the thread in [triage](<https://clearfeed.slack.com/archives/C02RX64MPK2/p1795801776168489>).
+
+---
+
+## Test Cases: public delete API (app-server [clearfeed/app-server#9740](https://linear.app/clearfeed/review/app-13166-add-a-public-api-endpoint-to-delete-a-request-message-8a74227c9a80))
+
+`DELETE /v1/rest/requests/:id/message/:messageId` with a personal API token. Tested live on 2026-12-08 on a local stack with a Slack sandbox workspace. "Removed" means 200, gone from the request and triage threads in Slack, shown as "This message was deleted." through the API, and audit-logged.
+
+1. Author deletes their own API reply (admin with Slack connected; User role posted by the bot): removed. Passed.
+2. User or Manager token deletes another agent's API reply: 403, reply stays. Passed.
+3. Admin token deletes another agent's API reply (posted with that agent's Slack token, or by the bot): removed. Passed.
+4. `post_as_bot` reply: 403 for the non-admin who posted it; removed by an admin. Passed.
+5. Private note on a Slack request: 403 for a non-author User; removed by its author. Passed.
+6. Email request: public reply returns 404 (same as the web app); a private note is removed by its author. Passed.
+7. Read-only token: 403. Passed.
+8. Deleting the same message twice: 404 the second time. Passed.
+9. Unknown request or message: 404; non-numeric request id: 400; request in a collection the token user can't access: 404. Passed.
+
+Gap: the public API doesn't list private notes, so a client can't find a note's `messageId` today.
+
+Not covered: replies posted with a bot-user token, search clean-up, and the web app's display of the deleted reply.
+--- PR Description ---
+### clearfeed/app-server#9771: APP-13166 Require force for admin deletes through the Delete API
+## Context
+Linear issue: https://linear.app/clearfeed/issue/APP-13166/delete-api-for-messages-posted-via-clearfeed-api
+
+The Delete API (#9740, released on 9 Dec) lets an admin token delete anyone's reply without asking. In #product, Deepak asked to keep a `force` flag for safety, so an admin can't delete someone else's reply by mistake. Zenskar agreed to that design on APP-13166 on 3 Dec.
+
+## Changes
+- `DELETE /v1/rest/requests/:secondaryId/message/:messageId` takes an optional `force` query parameter, `false` by default.
+- Without `force`, a token deletes only its owner's own replies and private notes, whatever the role. Deleting anyone else's message returns 403.
+- With `force=true`, an admin token deletes what the web app lets an admin delete: other people's replies, `post_as_bot` replies and private notes. A non-admin token that sends `force=true` gets 403 and nothing is deleted.
+- The web app's Delete doesn't change: admins still delete other people's replies there, as before.
+- The audit log entry records whether `force` was used.
+
+Workflow and AI agent messages still can't be deleted, with or without `force`, the same as in the web app.
+
+## How has it been tested?
+Unit tests, plus every case below run against a local server on this branch (ea2479f3a). Removal was checked in the Slack request and triage threads, and each successful delete was checked in the audit log. Other people's replies were tested both when posted through the bot and when posted as the agent (`user_reply_channel_type: request`). In the second case the force delete uses the author's Slack token.
+
+## Mandatory test cases
+**Unit**
+- [x] Delete without `force` → runs the request view's delete with the admin exception turned off, and audit-logs `force: false`
+- [x] Admin token with `force=true` → runs the delete with the admin exception on, and audit-logs `force: true`
+- [x] Non-admin token with `force=true` → 403, nothing deleted or logged
+- [x] Refusal from the delete → passes through, nothing logged
+- [x] Admin deletes another agent's API reply with the admin exception off → refused; with it on (the web app default) → allowed
+- [x] Admin deletes another agent's private note with the admin exception off → refused
+
+**Real app**
+- [x] Admin token deletes another user's API reply without `force` → 403, reply stays
+- [x] Admin token deletes the same reply with `force=true` → removed
+- [x] Admin token deletes its own reply without `force` → removed
+- [x] Manager or User token with `force=true` → 403
+- [x] `post_as_bot` reply: 403 for an admin without `force`; removed with `force=true`
+- [x] Admin token deletes another agent's private note: 403 without `force`; removed with `force=true`
+- [x] `force=yes` → 400, nothing deleted
+- [x] Web app: an admin deletes another agent's API reply from the request view → removed, as before
+
+---
+_Generated by [Claude Code](https://claude.ai/code)_
+
+
+### clearfeed/app-server#9740: APP-13166 Add a public API endpoint to delete a request message
+## Describe your changes
+
+Linear issue: https://linear.app/clearfeed/issue/APP-13166/delete-api-for-messages-posted-via-clearfeed-api
+Stacked on #9733: this PR's base is that branch, so its diff shows only the new endpoint. Merge #9733 first; GitHub then moves this PR's base to `main`.
+
+**Before:** an API client that posted a reply with `POST /v1/rest/requests/:id/message` had no way to take it back. The only options were Delete in the request view (hidden for API replies until #9733) or the admin-only delete by Slack link.
+
+**After:** `DELETE /v1/rest/requests/:secondaryId/message/:messageId` deletes a reply with the same rules as Delete in the request view, as confirmed in #product: whatever the web app lets the token's user delete, the API does too.
+
+**How:** the route calls the existing `StoryMessagingService.validateAndModifyStoryMessage` with `operation: DELETE` and the token's user, the same call the web app's `DELETE /story/:secondaryId/message/:externalId` makes. So:
+- The token owner deletes their own replies, whatever their role. Admin tokens can delete any reply the web app lets an admin delete. There is no `force` flag.
+- Replies sent with `post_as_bot`, or with a bot-user token, have no human author, so only admin tokens can delete them.
+- On email and chat requests, public replies can't be deleted; private notes can, same as the web app.
+- The request lookup keeps the token user's accessible-collections filter, and the clean-up is unchanged: Slack `chat.delete`, the triage copy, observer threads and linked-ticket sync.
+- `messageId` is the message's Slack `ts`, as `GET /v1/rest/requests/:id?include=messages` returns it.
+- Responses: 200 with an empty body on success (like the other public DELETE routes), 403 when the message can't be deleted by this token, 404 when the request or message isn't found or is already deleted, and for public replies on email and chat requests (same as the web app). 400 when Slack needs the author's authorization and it isn't connected, or for an internal comment whose request has no triage copy (the same errors the web app shows).
+- Scope: WRITE, the default for DELETE, so read-only tokens get 403. The API token guard already limits the public API to Slack accounts.
+- Audit log: "Deleted a request message", with the message's `ts` in details.
+
+Not in this PR: Edit (APP-13212), returning the posted message's `ts` from POST, and an MCP tool for delete.
+
+## How has this been tested?
+
+Two unit tests in `request-operations.service.spec.ts`: the operation runs the request view's delete as the token user and audit-logs it, and a refusal passes through with nothing logged. The delete rules themselves are covered by the test #9733 adds in `story.service.new.spec.ts`. Type checking is left to CI.
+
+Live API results against a local server with a Slack sandbox: [test results comment](https://github.com/clearfeed/app-server/pull/9740#issuecomment-7511787392).
+
+**Real app**
+- [x] Post a reply with a personal API token, then delete it with the same token → removed in Slack and from the triage thread, and shows as deleted in the web app.
+- [x] Delete another user's API reply with an admin token → removed.
+- [x] Delete another user's API reply with a Manager or User token → 403.
+- [x] Delete a `post_as_bot` reply with a non-admin token → 403; with an admin token → removed.
+- [x] Delete a public reply on an email or chat request → 404; a private note on one → removed.
+- [x] Delete with a read-only token → 403.
+- [x] Delete the same message twice → 404 the second time.
+
+## Screenshots (if appropriate):
+
+None, API only.
+
+---
+_Generated by [Claude Code](https://claude.ai/code/session_01LhhKShiqRCjxJSz5isnJqy)_
+
+### clearfeed/clearfeed-ui#5350: APP-13166 Show Delete for replies posted through the public API
+## Context
+Linear issue: https://linear.app/clearfeed/issue/APP-13166/delete-api-for-messages-posted-via-clearfeed-api
+Backend: clearfeed/app-server#9733
+
+Replies posted through `POST /v1/rest/requests/:id/message` are stored with origin `external_api`. The request view didn't know that origin, so it hid Delete on these replies for everyone, admins included. Zenskar had no way to take back an automated reply that went out wrong.
+
+## Changes
+- Added `EXTERNAL_API` to `StoryMessageOrigin`.
+- A new `isSentViaPublicApi` flag (Slack request messages with origin `external_api`) feeds `canMessageBeDeleted`. The existing rules apply: the author or an admin can delete, and the request's first message can't be deleted.
+- Edit stays hidden for these replies until APP-13212. `isSentViaApi` is unchanged, since it also controls the "App" tag.
+
+Merge after app-server#9733. Without it, the backend refuses the delete with 403.
+
+## How has this been tested?
+One test in `message.edit.test.tsx`: an `external_api` reply on a Slack request shows Delete and not Edit. The suite passes locally (31 tests). Not yet tested in a live app.
+
+## Mandatory test cases
+**Unit**
+- [x] `external_api` Slack reply by the current user → Delete shown, Edit hidden.
+
+**Real app**
+- [x] Post a reply with your API token → Delete shows on it in the request view and deletes it.
+- [x] As an admin, open another user's API reply → Delete shows.
+- [x] As a Manager, open another user's API reply → no Delete.
+- [ ] Web-app replies still show Edit and Delete as before.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+
+### clearfeed/app-server#9733: APP-13166 Let the web app delete replies posted through the public API
+## Context
+Linear issue: https://linear.app/clearfeed/issue/APP-13166/delete-api-for-messages-posted-via-clearfeed-api
+UI PR: https://github.com/clearfeed/clearfeed-ui/pull/5350
+
+Zenskar posts replies to client requests through `POST /v1/rest/requests/:id/message`. When one goes out wrong, they can't delete it from the request view: Delete is refused for everyone, admins included. Those replies are stored with origin `external_api`, and the web app's edit/delete check only accepts `api` (replies typed in the web app). Nothing about role is involved. The origin check was never updated when the post-message API added `external_api` (APP-7993).
+
+The approach was agreed in #product: the token owner deletes their own API replies from the request view, and admins delete any, the same as web-app replies.
+
+## Changes
+- `validateIfMessageCanBeEditedOrDeleted` accepts `external_api` for **delete only**. Editing these replies is left to APP-13212.
+- The author and admin rules are unchanged. API replies are stored under the token owner's Slack ID, so the existing author check already matches the right person, Managers included. Replies sent with `post_as_bot`, or with a bot-user token, have no human author, so only admins can delete them.
+- Everything after the check (Slack `chat.delete`, removing the triage copy and its synced files, linked-ticket sync) already treats `api` and `external_api` the same.
+
+Notes for reviewers:
+- The web app deletes with no confirmation step. That's existing behaviour for every message, and it now applies to API replies too.
+- Only Slack requests are affected. The route still requires a request channel, so email, portal and web-chat requests are unchanged.
+
+The clearfeed-ui change that shows the Delete button follows in a separate PR.
+
+## How has it been tested?
+One unit test in `story.service.new.spec.ts`: a Manager who authored an `external_api` reply can delete it but gets "not allowed" on edit. The test and its neighbour pass locally. Not yet tested against a live server.
+
+## Mandatory test cases
+**Unit**
+- [x] Author (Manager) deletes an `external_api` reply → allowed.
+- [x] Author edits an `external_api` reply → 403.
+
+**Real app**
+- [x] Post a reply with a personal API token, then delete it from the request view as that user → removed in Slack and from the triage thread.
+- [x] Delete another user's API reply as an admin → removed.
+- [x] Delete another user's API reply as a Manager → 403.
+- [x] Post an API reply with a file, then delete the file message → the triage copy and files are removed.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+--- Test Cases ---
+**Unit**
+- [x] Delete without `force` → runs the request view's delete with the admin exception turned off, and audit-logs `force: false`
+- [x] Admin token with `force=true` → runs the delete with the admin exception on, and audit-logs `force: true`
+- [x] Non-admin token with `force=true` → 403, nothing deleted or logged
+- [x] Refusal from the delete → passes through, nothing logged
+- [x] Admin deletes another agent's API reply with the admin exception off → refused; with it on (the web app default) → allowed
+- [x] Admin deletes another agent's private note with the admin exception off → refused
+
+**Real app**
+- [x] Admin token deletes another user's API reply without `force` → 403, reply stays
+- [x] Admin token deletes the same reply with `force=true` → removed
+- [x] Admin token deletes its own reply without `force` → removed
+- [x] Manager or User token with `force=true` → 403
+- [x] `post_as_bot` reply: 403 for an admin without `force`; removed with `force=true`
+- [x] Admin token deletes another agent's private note: 403 without `force`; removed with `force=true`
+- [x] `force=yes` → 400, nothing deleted
+- [x] Web app: an admin deletes another agent's API reply from the request view → removed, as before
+
+---
+_Generated by [Claude Code](https://claude.ai/code)_
+
+**Unit**
+- [x] `external_api` Slack reply by the current user → Delete shown, Edit hidden.
+
+**Real app**
+- [x] Post a reply with your API token → Delete shows on it in the request view and deletes it.
+- [x] As an admin, open another user's API reply → Delete shows.
+- [x] As a Manager, open another user's API reply → no Delete.
+- [ ] Web-app replies still show Edit and Delete as before.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+**Unit**
+- [x] Author (Manager) deletes an `external_api` reply → allowed.
+- [x] Author edits an `external_api` reply → 403.
+
+**Real app**
+- [x] Post a reply with a personal API token, then delete it from the request view as that user → removed in Slack and from the triage thread.
+- [x] Delete another user's API reply as an admin → removed.
+- [x] Delete another user's API reply as a Manager → 403.
+- [x] Post an API reply with a file, then delete the file message → the triage copy and files are removed.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+====================================================================================================
+[2] APP-13335
+Summary: Weekly digest still sends when one Cube query fails
+Parent: 
+--- Description ---
+`loadDigestData` runs every digest metric in one `Promise.all`. If any one Cube query fails, the whole digest is dropped and no email or Slack digest goes out. Account 1708 missed its digest on 2026-11-30 and 2026-12-07 this way.
+
+The second failure was a stale error. Cube's memory queue keeps a timed-out query's error with no expiry and hands it to the next identical query. Queries with no date range (`monitoredChannelsCount`, `sageConfigsCount`) have the same SQL every week, so last week's timeout came back in 6 ms on 2026-12-07.
+
+## Changes
+
+1. Switch `loadDigestData` to `Promise.allSettled`. A failed metric shows as unavailable in the email and Slack digest, never as 0.
+2. Retry a failed Cube query once after a 30 s delay. The retry also clears a stored stale error.
+3. When cubejs-client throws its empty `Error`, log the Cube response status and body.
+4. Keep failure telemetry visible: a partially sent digest still reports the failed metric to Sentry.
+
+Must ship before the 2026-12-14 weekly digest.
+
+Discussion: [https://clearfeed.slack.com/archives/C0BEPCDJYSC/p1796728134412229?thread_ts=1796664305.030419&cid=C0BEPCDJYSC](<https://clearfeed.slack.com/archives/C0BEPCDJYSC/p1796728134412229?thread_ts=1796664305.030419&cid=C0BEPCDJYSC>)
+
++++ Agent notes
+
+* `apps/app-server/src/reports/digests.service.ts:191-224` (`loadDigestData`, `Promise.all` at :219), digest render in `src/public/digest.hbs` and `src/reports/utils/digests.ts`.
+* Weekly cron `0 30-59 8 * * 1` America/Los_Angeles (`digests.service.ts:110-118`), batches of 3 accounts (`settings/defaults.ts:207-210`) with a 20 s sleep.
+* Stale-error mechanism: Cube 1.1.11 `cacheAndQueueDriver: 'memory'`, `LocalQueueDriver` result map cleared only on read. Sentry APP-SERVER-5XG; earlier digest timeouts grouped under APP-SERVER-4RQ.
+* On 2026-11-30 16:38:28 UTC another Cube call returned an empty `Error`, which is what rejected `Promise.all` for 1708 and 4123.
+
++++
+
+## Test Cases
+
+Local weekly digest checks passed for PR [clearfeed/app-server#9762](https://linear.app/clearfeed/review/app-13335-keep-sending-the-weekly-digest-when-one-cube-query-fails-72ea044430c7).
+
+* Healthy Cube queries produce both digests with the monitored-channels count.
+* A transient channel-count failure retries once after 30 seconds and recovers. A persistent failure or a 400 produces an unavailable notice. The 400 skips the retry.
+* A failed requests query replaces the requests, unsolved requests, and linked tickets figures with unavailable notices.
+* A transient date-range failure retries and recovers. A complete metric outage produces one account-level error and no digest.
+
+Delivery payloads were captured locally. External delivery and staging remain unverified.
+--- PR Description ---
+### clearfeed/app-server#9762: APP-13335 Keep sending the weekly digest when one Cube query fails
+## Context
+Linear issue: https://linear.app/clearfeed/issue/APP-13335/weekly-digest-still-sends-when-one-cube-query-fails
+
+`loadDigestData` ran every weekly digest Cube query under one `Promise.all`, so a single failed query stopped the whole digest. The Sentry error was also empty: cubejs-client throws `RequestError(body.error)`, which has no message when Cube's body has no `error` field.
+
+## Changes
+- Each digest query runs under `Promise.allSettled`. A query that fails with a network error (no HTTP status) or a 5xx is retried once after 30s. The retry also gets past a stale timeout error that Cube's memory queue hands to the next identical request. A 4xx is a bad query, so it is not retried.
+- The date-range `dryRun` that runs before the metric queries gets the same retry, so a network error there no longer drops the whole digest.
+- A retried failure is a `warn`. A query that still fails, or fails with a 4xx, is logged with `logger.error` (Sentry), with the metric name, Cube status and response body.
+- The email and Slack digests hide any line that depends on a failed metric. They show "**<metric>** could not be loaded for this digest" instead of a 0.
+- `processDigestData` sets `shouldShowRequestsCreated` and `shouldShowUnsolvedRequests` once. The Slack blocks, the email template and the notice labels all read these flags. The tickets line ("created from these requests") is hidden with the requests line, with a "Tickets created from requests" notice when it had tickets to show.
+- The GPT, agents and monitored-channels lines read section flags (`shouldShowGptRequests`, `shouldShowAgents`, `shouldShowMonitoredChannels`). The map of failed metrics stays inside `processDigestData`. The notice markup is one inline partial in `digest.hbs`.
+- The First Response SLA notice appears only when the account has requests with a First Response target. A loaded request count of 0 means there is no SLA line to miss.
+- If every query fails, the digest still throws, as before. That case reports one error for the account with the Cube status in the message and the first Cube error as its `cause`, not one per metric.
+- The GPT section shows when the account has a knowledge base, its knowledge base count failed, or it answered something this week. When this week's GPT request count fails, the section and its notice show only if the account answered something last week or that count failed too, so an account that never used GPT gets no GPT notice.
+- Slack no longer shows "(0% down from last week)" when last week's average is missing. This now matches the email.
+
+## How has it been tested?
+Unit tests drive `getDigestData` with a Cube mock that fails chosen queries, then render the email template and the Slack blocks from the result.
+
+Local E2E on `aa781e1ec8` (before the review fixes in `d6594fa6c8`, `99d83f0d70`, `bed13c7d66`, `59b3beb9db`, `569ddbab18`, `707215db89` and `907408df24`, which change the retry, GPT and tickets-line behaviour above): triggered `GET /test/test-crons/sendWeeklyDigest` (HTTP 200) and checked the Slack digest in a test workspace and the captured email. For the failure cases, one Cube query was made to fail on the local stack with a temporary change that was then reverted. Not run on staging.
+
+## Mandatory test cases
+**Unit**
+- [x] A query fails once with a 500 or a network error, then succeeds → one 30s sleep, one retry, no Sentry error, normal digest
+- [x] A query fails with a 400 → no retry, no warn, one error with `cubeStatus: 400`, notice shown
+- [x] The date-range `dryRun` fails once with a network error → retried after 30s, dates returned
+- [x] `monitoredChannelsCount` fails twice → one warn and one error with `cubeStatus: 500`, and the email and Slack show the notice in place of the count
+- [x] `requestsCreatedThisWeekCountByOrigin` fails twice → the requests-created and unsolved lines are hidden in email and Slack, with "New requests" and "Unsolved requests" notices
+- [x] Requests-created query fails while ticket counts load → tickets line hidden, "Tickets created from requests" notice shown
+- [x] SLA breaches query fails → notice shown when requests have a First Response target, and not shown when that count is 0
+- [x] GPT request count fails on an account without a knowledge base → section and notice shown when last week's count is above 0 or also failed, hidden when last week's count is 0
+- [x] Knowledge base count fails → GPT section still shown with its loaded count
+- [x] Every query fails → `getDigestData` rejects with "every Cube query failed for account 1708 (Cube status: 500)" and the Cube error as `cause`, no per-metric Sentry errors
+
+**Checks**
+- [x] Reports specs pass, and type check passes
+
+**Real app**
+- [x] Re-ran the local digest scenarios on `907408df24` with captured Slack and email outputs
+- [x] Healthy Cube → Slack and email show 7 monitored Slack channels, no unavailable notice (local)
+- [x] Monitored-channels query fails twice → warn "Cube query failed, retrying once", then 30.0s later error "metric unavailable after retry" with `cubeStatus: 500`; Slack and email show "Monitored Slack channels could not be loaded for this digest" (local)
+- [x] Query fails once, then succeeds → retry after 30.0s, both digests render normally (local)
+- [ ] Same checks on staging
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+--- Test Cases ---
+**Unit**
+- [x] A query fails once with a 500 or a network error, then succeeds → one 30s sleep, one retry, no Sentry error, normal digest
+- [x] A query fails with a 400 → no retry, no warn, one error with `cubeStatus: 400`, notice shown
+- [x] The date-range `dryRun` fails once with a network error → retried after 30s, dates returned
+- [x] `monitoredChannelsCount` fails twice → one warn and one error with `cubeStatus: 500`, and the email and Slack show the notice in place of the count
+- [x] `requestsCreatedThisWeekCountByOrigin` fails twice → the requests-created and unsolved lines are hidden in email and Slack, with "New requests" and "Unsolved requests" notices
+- [x] Requests-created query fails while ticket counts load → tickets line hidden, "Tickets created from requests" notice shown
+- [x] SLA breaches query fails → notice shown when requests have a First Response target, and not shown when that count is 0
+- [x] GPT request count fails on an account without a knowledge base → section and notice shown when last week's count is above 0 or also failed, hidden when last week's count is 0
+- [x] Knowledge base count fails → GPT section still shown with its loaded count
+- [x] Every query fails → `getDigestData` rejects with "every Cube query failed for account 1708 (Cube status: 500)" and the Cube error as `cause`, no per-metric Sentry errors
+
+**Checks**
+- [x] Reports specs pass, and type check passes
+
+**Real app**
+- [x] Re-ran the local digest scenarios on `907408df24` with captured Slack and email outputs
+- [x] Healthy Cube → Slack and email show 7 monitored Slack channels, no unavailable notice (local)
+- [x] Monitored-channels query fails twice → warn "Cube query failed, retrying once", then 30.0s later error "metric unavailable after retry" with `cubeStatus: 500`; Slack and email show "Monitored Slack channels could not be loaded for this digest" (local)
+- [x] Query fails once, then succeeds → retry after 30.0s, both digests render normally (local)
+- [ ] Same checks on staging
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+====================================================================================================
+[3] APP-13301
+Summary: Prevent the ticket-only monitored-channel count from blocking weekly digest delivery
+Parent: 
+--- Description ---
+## Agreed fix (2026-12-08)
+
+The query reads every Slack story in the account's active channels (about 66K stories for 1708, 33K per topic for 4048), with one random heap read per story. It only needs to know whether each topic has at least one ticketed story.
+
+* Add a `Topics.hasTicket` dimension: `EXISTS (SELECT 1 FROM stories s WHERE s.topic_id = ${CUBE}.id AND s."request_message_externalId" IS NOT NULL AND s."messageSourceId" IN (1,7) AND s.transferred_ticket_count > 0)`.
+* Make `withTicketScope` use it for `monitoredChannelsCount` instead of `storyHasTickets`.
+* Measured on account 1027: 17 ms and 27 disk reads, against 1.3 s and 6,140 reads today. Same result.
+* Optional backstop: partial index `stories (topic_id) WHERE transferred_ticket_count > 0 AND "request_message_externalId" IS NOT NULL`.
+
+Must ship before the 2026-12-14 weekly digest.
+
++++ Agent notes
+
+* `apps/app-server/src/reports/digest-queries.ts:29` (`storyHasTickets`), `:48` (`monitoredChannelsCount`), `:240-256` (`withTicketScope`).
+* `apps/app-server/src/reports/digests.service.ts:213` applies ticket scope when `account.isTicketOnlyMode` (always true for INTERNAL_HELPDESK, `account.model.ts:552`). 123 INTERNAL_HELPDESK accounts plus 4655 run it weekly.
+* Cube schema: `cubejs/schema/Topics.js:12` (count), `:32` (isChannel); `cubejs/schema/BaseStories.js:687` (`hasTicket` CASE).
+* Timed out on 2026-10-26 (559), 11-16 and 11-23 (4048), 11-30 (1708).
+
++++
+
+---
+
+## Observed failure
+
+On 2026-12-07 at 22:54 IST, Cube returned its one-minute execution timeout for the ticket-only weekly digest’s `Topics.count` query. The same-account `events-handler` error followed 841 ms later. This attempt stopped before email sending; no Slack digest channel was configured for the attempt. One matching application error was found in the checked seven-day window; Sentry event count and successful retry/delivery were not verified.
+
+## Why this path needs follow-up
+
+The ticket-only filter makes the count join all eligible historical stories for the monitored channels before deduplicating channel IDs. Production’s current read-only estimated plan still visits the story heap and sorts/deduplicates. Simply replacing the Boolean CASE with `transferred_ticket_count > 0` barely changed the estimate; neither the estimate nor PI’s same-SQL sample establishes why the execution breached the deadline on this occurrence. The runtime failure was on `events-handler` `r-143.92.0`; Cube `r-143.90.0` did not restart. In the deployed digest path, one rejected metric propagates through `Promise.all` before either send handler runs (verified with three synthetic controls against the extracted release method).
+
+## Acceptance criteria
+
+* Benchmark an account-scoped existence check, or an equivalent bounded count, on representative skew/history; preserve the current ticket-only count semantics and the normal-mode result. Include distinct-channel handling, active public/private channels, no matching stories, and multiple stories for one channel.
+* Establish latency and resource-use margin under a representative weekly batch. If isolating the metric on failure is chosen, confirm the product contract for unavailable counts, test that the digest still sends without displaying a false zero, and retain visible failure telemetry.
+* No production timeout increase, full digest replay or schema change is approved by this tracking issue.
+
+Introducing query shape: [app-server #5683](<https://github.com/clearfeed/app-server/pull/5683>); [#9159](<https://github.com/clearfeed/app-server/pull/9159>) later moved it behind the ticket-only flag. [APP-13290](https://linear.app/clearfeed/issue/APP-13290/upgrade-cube-from-1111-to-a-newer-faster-version) covers a general Cube upgrade, not this query/send path.
+
+Requested by: Sentry Bash Trigger (`B0BLELTNSBV`).
+Sources: [APP-SERVER-5XG](<https://clearfeed.sentry.io/issues/7887258605/>) · [alert and assignment](<https://clearfeed.slack.com/archives/C0BEPCDJYSC/p1796664305030419?thread_ts=1796664305.030419&cid=C0BEPCDJYSC>). CloudWatch: Cube correlation `6faab4b8-b3cf-421a-83e6-f9f355807575`; application history `9450be74-111d-459b-b2f4-6bc34eb26ec2`.
+--- PR Description ---
+### clearfeed/app-server#9763: APP-13301 Count ticket-only monitored channels without joining Stories
+## Context
+Linear issue: https://linear.app/clearfeed/issue/APP-13301/prevent-the-ticket-only-monitored-channel-count-from-blocking-weekly
+
+In ticket-only mode, the weekly digest counts monitored channels that have tickets by joining `Topics` to `Stories`. For large accounts such as 1708 this query timed out, and the timeout blocked the digest.
+
+## Changes
+- New `Topics.hasTicket` Cube dimension. It is an `EXISTS` sub-query on `stories` with the same conditions as the existing story ticket filter (Slack/MS Teams request message, transferred ticket).
+- The ticket-only `monitoredChannelsCount` query filters on `Topics.hasTicket` instead of joining Stories. The other ticket-only queries keep the Stories filter.
+- The query text changes, so Cube's stale stored timeout for the old query no longer applies.
+
+<details><summary>SQL Cube generates for the monitored-channel count (account 1708)</summary>
+
+```sql
+-- old (main): Stories.hasTicket
+SELECT  count("topics_key__topics".id) "topics__count" FROM (SELECT DISTINCT "topics_key__topics".id "topics__id" FROM (SELECT * FROM public.stories WHERE "request_message_externalId" IS NOT null and "messageSourceId" in (1, 7)) AS "topics_key__stories"
+LEFT JOIN public.topics AS "topics_key__topics" ON "topics_key__stories".topic_id = "topics_key__topics".id
+LEFT JOIN public.slack_channels AS "topics_key__slack_channels" ON "topics_key__topics".source_id = "topics_key__slack_channels".id AND "topics_key__topics".source_type_id = 1  WHERE ("topics_key__topics".status = $1) AND ("topics_key__slack_channels".conversation_type in ('public_channel', 'private_channel')  = $2) AND (
+      CASE when (
+        "topics_key__stories".transferred_ticket_count > 0
+      ) THEN true ELSE false END
+       = $3) AND ("topics_key__topics"."accountId" = $4)) AS "keys"
+LEFT JOIN public.topics AS "topics_key__topics" ON "keys"."topics__id" = "topics_key__topics".id
+               LIMIT 10000
+-- params: ["active","true","true","1708"]
+
+-- new (PR): Topics.hasTicket
+SELECT
+      count("topics".id) "topics__count"
+    FROM
+      public.topics AS "topics"
+LEFT JOIN public.slack_channels AS "slack_channels" ON "topics".source_id = "slack_channels".id AND "topics".source_type_id = 1  WHERE ("topics".status = $1) AND ("slack_channels".conversation_type in ('public_channel', 'private_channel')  = $2) AND (EXISTS (
+        SELECT 1 FROM public.stories s
+        WHERE s.topic_id = "topics".id
+          AND s."request_message_externalId" IS NOT NULL
+          AND s."messageSourceId" IN (1, 7)
+          AND s.transferred_ticket_count > 0
+      ) = $3) AND ("topics"."accountId" = $4) LIMIT 10000
+-- params: ["active","true","true","1708"]
+```
+</details>
+
+**Timing on prod** (`EXPLAIN (ANALYZE, BUFFERS)` of the SQL above, read-only primary):
+
+| Account | Topics checked | Channels with tickets | Execution time |
+|---|---|---|---|
+| 1708 | 75 | 23 | 271 ms (268 ms of it cold disk reads) |
+| 4048 | 3 | 2 | 4.5 ms |
+
+The plan runs the EXISTS as a per-topic sub-plan on `idx_stories_topicId_createdAt`. On 1708 that is 71 probes at about 2.9 ms each, so no topic has a long scan. The partial index from APP-13301 isn't needed for these accounts.
+
+**Deploy note:** the Cube schema must deploy with or before app-server. Otherwise the query references an unknown dimension. Until APP-13335 (#9762) merges, an app-server-first deploy fails the whole ticket-only digest. With it merged, that failure shows as "unavailable" in the digest instead of blocking it.
+
+## How has it been tested?
+Unit tests check the generated query.
+
+Local E2E on `d0184df833`: the local Cube ran this branch's schema against a ticket-only account with 5 ticketed channels and 2 without tickets. Compared main's query with this PR's, then triggered `GET /test/test-crons/sendWeeklyDigest` and read the captured email. Prod timing and a count comparison were run read-only; results are above.
+
+## Mandatory test cases
+**Unit**
+- [x] Ticket-only `monitoredChannelsCount` → filters on `Topics.hasTicket = true`, with no `Stories.` member in the query
+- [x] Other ticket-only digest queries → still scoped by the Stories ticket filter
+
+**Checks**
+- [x] Reports specs pass, and type check passes
+
+**Real app**
+- [x] Cube accepts `Topics.hasTicket` with no unknown-member error (local)
+- [x] Ticket-only account: main's Stories join and this PR's `Topics.hasTicket` query both return 5 (local)
+- [x] Weekly digest cron → email shows "There are total 5 Slack channels monitored on your account" (local)
+- [x] Non-ticket-only account: count is 7 on main and on this PR, with identical SQL (local)
+- [x] Old and new counts match on prod: account 4048, 2 and 2 (the old query on 1708 is the one that times out)
+- [x] The new query finishes well inside the Cube timeout: 271 ms on 1708, 4.5 ms on 4048
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+--- Test Cases ---
+**Unit**
+- [x] Ticket-only `monitoredChannelsCount` → filters on `Topics.hasTicket = true`, with no `Stories.` member in the query
+- [x] Other ticket-only digest queries → still scoped by the Stories ticket filter
+
+**Checks**
+- [x] Reports specs pass, and type check passes
+
+**Real app**
+- [x] Cube accepts `Topics.hasTicket` with no unknown-member error (local)
+- [x] Ticket-only account: main's Stories join and this PR's `Topics.hasTicket` query both return 5 (local)
+- [x] Weekly digest cron → email shows "There are total 5 Slack channels monitored on your account" (local)
+- [x] Non-ticket-only account: count is 7 on main and on this PR, with identical SQL (local)
+- [x] Old and new counts match on prod: account 4048, 2 and 2 (the old query on 1708 is the one that times out)
+- [x] The new query finishes well inside the Cube timeout: 271 ms on 1708, 4.5 ms on 4048
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)

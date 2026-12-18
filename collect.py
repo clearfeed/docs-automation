@@ -14,6 +14,7 @@ No third-party packages required.
 """
 import argparse, csv, datetime, json, os, re, subprocess, sys, time, urllib.request
 
+DOCS_SLUG = "clearfeed/new-docs"
 SKIP_REPOS = {"new-docs"}  # doc PRs get linked to Linear issues; ignore them
 PR_URL = re.compile(r"https://github\.com/([^/]+)/([^/]+)/pull/(\d+)")
 
@@ -73,6 +74,68 @@ query($id: String!, $after: String) {
     }
   }
 }"""
+
+
+CYCLES_Q = """
+query($after: String) {
+  cycles(first: 50, after: $after, filter: { isPrevious: { eq: true } }) {
+    nodes { id number name startsAt endsAt team { key } }
+    pageInfo { hasNextPage endCursor }
+  }
+}"""
+CYCLE_ISSUES_Q = """
+query($id: String!, $after: String, $status: String!) {
+  cycle(id: $id) {
+    issues(first: 100, after: $after, filter: { state: { name: { eq: $status } } }) {
+      nodes { identifier }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}"""
+
+
+def keys_from_previous_cycle(key, teams=None, status="Released"):
+    """Issues in the given status (default Released) from each team's previous cycle (Linear's isPrevious filter)."""
+    cycles, after = [], None
+    while True:
+        d = gql(key, CYCLES_Q, {"after": after})["cycles"]
+        cycles += d["nodes"]
+        if not d["pageInfo"]["hasNextPage"]:
+            break
+        after = d["pageInfo"]["endCursor"]
+    keys = []
+    for c in cycles:
+        if teams and c["team"]["key"] not in teams:
+            continue
+        print(f"cycle: {c['team']['key']} #{c['number']} {c['startsAt'][:10]} -> {c['endsAt'][:10]}", file=sys.stderr)
+        after = None
+        while True:
+            d = gql(key, CYCLE_ISSUES_Q, {"id": c["id"], "after": after, "status": status})["cycle"]["issues"]
+            keys += [n["identifier"] for n in d["nodes"]]
+            if not d["pageInfo"]["hasNextPage"]:
+                break
+            after = d["pageInfo"]["endCursor"]
+    return list(dict.fromkeys(keys))
+
+
+def load_doc_prs():
+    """All PRs in the docs repo (one call). Used to skip issues whose doc PR was already raised."""
+    out = subprocess.run(
+        ["gh", "pr", "list", "-R", DOCS_SLUG, "--state", "all", "--limit", "2000",
+         "--json", "number,title,state,url,headRefName"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if out.returncode != 0:
+        sys.exit(f"could not list PRs in {DOCS_SLUG} (needed to avoid duplicates): {out.stderr.strip()}")
+    return json.loads(out.stdout)
+
+
+def existing_doc_pr(key, doc_prs):
+    """An OPEN or MERGED docs PR that mentions this issue key in its title or branch (closed-unmerged ones don't count)."""
+    pat = re.compile(rf"(?<![A-Za-z0-9]){re.escape(key)}(?!\d)", re.I)
+    for pr in doc_prs:
+        if pr["state"] in ("OPEN", "MERGED") and (pat.search(pr["title"] or "") or pat.search(pr["headRefName"] or "")):
+            return pr
+    return None
 
 
 def parse_dt(v):
@@ -184,6 +247,10 @@ def main():
     ap.add_argument("--keys")
     ap.add_argument("--since-days", type=int, help="use Linear releases completed in the last N days")
     ap.add_argument("--since", help="use Linear releases completed after this ISO datetime (e.g. the previous run's start)")
+    ap.add_argument("--previous-cycle", action="store_true", help="use issues in status Released from each team's previous Linear cycle")
+    ap.add_argument("--status", default="Released", help="with --previous-cycle: workflow status name to take (default: Released)")
+    ap.add_argument("--teams", help="with --previous-cycle: only these team keys, comma separated (default: all)")
+    ap.add_argument("--no-dedupe", action="store_true", help="don't skip issues that already have a docs PR")
     ap.add_argument("--csv-out", help="also write a document-jiras-format CSV here")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--out", default="issues.json")
@@ -198,13 +265,17 @@ def main():
         keys = a.keys.split(",")
     elif a.csv:
         keys = keys_from_csv(a.csv)
+    elif a.previous_cycle:
+        keys = keys_from_previous_cycle(key, set(a.teams.split(",")) if a.teams else None, a.status)
+        print(f"{len(keys)} '{a.status}' issues in the previous cycle", file=sys.stderr)
     elif a.since or a.since_days:
         cutoff = parse_dt(a.since) if a.since else datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=a.since_days)
         keys = keys_from_releases(key, cutoff)
         print(f"{len(keys)} issues in releases completed after {cutoff.isoformat()}", file=sys.stderr)
     else:
-        sys.exit("Give --since, --since-days, --csv or --keys")
+        sys.exit("Give --previous-cycle, --since, --since-days, --csv or --keys")
     rules = load_skip()
+    doc_prs = [] if a.no_dedupe else load_doc_prs()
     if a.limit:
         keys = keys[: a.limit]
 
@@ -221,6 +292,10 @@ def main():
             continue
 
         reason = skip_reason(issue, rules)
+        if not reason:
+            dup = existing_doc_pr(issue["identifier"], doc_prs)
+            if dup:
+                reason = f"doc PR already raised: {dup['url']} ({dup['state']})"
         if reason:
             results.append({"key": issue["identifier"], "title": issue["title"], "description": "",
                             "url": issue["url"], "assignee": issue["assignee"], "parent": issue.get("parent"),

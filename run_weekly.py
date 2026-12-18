@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Weekly docs automation: collect released Linear issues -> plan (document-jiras) -> draft PRs -> dated report.
+"""Weekly docs automation: collect Released issues from the previous Linear cycle (skipping ones with a doc PR already) -> plan (document-jiras) -> draft PRs -> dated report.
 
   python run_weekly.py --limit 5                 # test: plan only, 5 issues, NO PRs
-  python run_weekly.py                           # plan only, issues released since the previous run
+  python run_weekly.py                           # plan only, Released issues from the previous Linear cycle
   python run_weekly.py --execute                 # also raise one DRAFT PR per issue that needs docs
   python run_weekly.py --skip-collect --week 2026-12-18     # rerun later stages on an existing folder
 
@@ -202,7 +202,9 @@ def build_report(out, run_date):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--since-days", type=int, help="override: look back N days instead of since the previous run")
+    ap.add_argument("--since-days", type=int, help="override: releases completed in the last N days")
+    ap.add_argument("--since-last-run", action="store_true", help="old behaviour: releases completed since the previous run started")
+    ap.add_argument("--teams", help="only these Linear team keys for the previous-cycle window (default: all)")
     ap.add_argument("--limit", type=int, help="only process the first N issues (testing)")
     ap.add_argument("--execute", action="store_true", help="raise one DRAFT PR per issue that needs docs")
     ap.add_argument("--skip-collect", action="store_true")
@@ -225,8 +227,13 @@ def main():
 
     # 1. collect: issues from Linear releases completed since the previous run
     if not a.skip_collect:
-        prev = None if a.since_days else previous_run_start(run_date)
-        window = ["--since-days", str(a.since_days)] if a.since_days else ["--since", prev] if prev else ["--since-days", "7"]
+        if a.since_days:
+            window = ["--since-days", str(a.since_days)]
+        elif a.since_last_run:
+            prev = previous_run_start(run_date)
+            window = ["--since", prev] if prev else ["--since-days", "7"]
+        else:  # default: Released issues of each team's previous Linear cycle
+            window = ["--previous-cycle"] + (["--teams", a.teams] if a.teams else [])
         print(f"collect window: {' '.join(window)}", file=sys.stderr)
         cmd = [sys.executable, os.path.join(ROOT, "collect.py"), *window,
                "--out", os.path.join(out, "issues.json"), "--csv-out", issues_csv]

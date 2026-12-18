@@ -54,7 +54,7 @@ jobs:
           args=""
           [ -n "$LIMIT" ] && args="$args --limit $LIMIT"
           [ "$EXECUTE" = "true" ] && args="$args --execute"
-          python run_weekly.py $args
+          python run_weekly.py --model claude-sonnet-5-5 $args
 
       - name: Commit report folder
         run: |

@@ -1,0 +1,318 @@
+Key,Title,Description,Test Cases,PR Description,Parent,Assignee,URL
+APP-13546,Cloning a Quix agent with Search Agent mode off runs Test with mode on,"Clone a Quix Answer Agent with Search Agent mode disabled. Ask a question in Test before publishing, then publish the clone.
+
+The draft Test request omits both the source ID and the mode flag. The server defaults a fresh Quix request to on, while Publish explicitly saves off. The earlier staging check covered only the persisted clone.
+
+Test and Publish should preserve either source mode. Keep the source ID out of clone requests so current account instruction limits apply. Cover true, false, fresh creation and existing edits with regression tests.","- [x] Clone both saved modes and compare Test and Publish payloads.
+- [x] Verify fresh agents omit the flag and source ID.
+- [x] Verify ordinary edits retain the source ID and saved mode in Test and omit the mode on update.
+- [x] All 2,416 Jest tests passed across 337 suites on the PR branch. TypeScript 7.0.2, formatting and changed-file lint passed.
+- [x] Applied #5428, #5427 and this patch in sequence to a local copy of r-129.93.0. All 53 focused checks passed, including five additional local React editor checks with mocked API calls. The same editor checks caught the missing mode on both clone requests before the patch.
+
+The PR includes the payload regression tests. The additional editor harness was local only. No live deployment or staging retest.","### clearfeed/clearfeed-ui#5441: APP-13546 Keep Search Agent mode consistent between Test and Publish for Quix clones
+Fixes [APP-13546](https://linear.app/clearfeed/issue/APP-13546)
+
+### Description
+
+When cloning a Quix agent with Search Agent mode off, Test omitted the mode and the server defaulted to on. Publish preserved the source's explicit off. That meant a user could test a different search flow from the one they published.
+
+Test and Publish now use the same source mode for clones. Test continues to omit the source agent ID so the server enforces current instruction limits for the new agent. Fresh agents still use server defaults, and existing edits keep their saved context.
+
+### Screenshots
+
+No visual change. The difference is in the draft Test request. With the two planned UI hotfix commits on r-129.93.0, the local editor sent no mode for either clone. With this patch it sends `search_agent_mode_enabled: false` or `true` as saved on the source. Both cases omit `ai_agent_secondary_id`.
+
+### Test Cases
+
+- [x] Clone both saved modes and compare Test and Publish payloads.
+- [x] Verify fresh agents omit the flag and source ID.
+- [x] Verify ordinary edits retain the source ID and saved mode in Test and omit the mode on update.
+- [x] All 2,416 Jest tests passed across 337 suites on the PR branch. TypeScript 7.0.2, formatting and changed-file lint passed.
+- [x] Applied #5428, #5427 and this patch in sequence to a local copy of r-129.93.0. All 53 focused checks passed, including five additional local React editor checks with mocked API calls. The same editor checks caught the missing mode on both clone requests before the patch.
+
+The PR includes the payload regression tests. The additional editor harness was local only. No live deployment or staging retest.
+",,,https://linear.app/clearfeed/issue/APP-13546/cloning-a-quix-agent-with-search-agent-mode-off-runs-test-with-mode-on
+APP-13504,Enable Search Agent mode by default for new Quix agents,"Default `search_agent_mode_enabled` to `true` when app-server creates a Quix agent. Preserve the stored flag on existing agents and the current behavior for other agent types.
+
+Verify with seed data by creating and saving a new Quix agent in the UI on the baseline and again with the change. Confirm that the saved flag is `false` on the baseline and `true` with the change.
+
+## Super Admin rollout for existing agents
+
+Use `POST /super-admin/api/agents/search-agent-mode` with one or more `account_ids` and a required boolean `enabled`. Both directions support the same optional `agent_secondary_ids` list for a single account. The API returns the changed agent secondary IDs per account and audits each account with changes. Repeating the same request skips agents already in the requested state.
+
+## Rollback
+
+Call the same endpoint with `enabled` set to `false`. For a targeted undo, use the changed IDs from the enable response and send one request per account. Disabling at the account level applies to all Quix agents in the selected accounts.
+
+## Verification results
+
+Published and reopened agents in the seeded Cloud UI. PostgreSQL stored `false` for baseline agent #5 and `true` for agent #7 on the updated default.
+
+Called the final Super Admin API on the seeded Cloud stack with real authentication and PostgreSQL. Verified both directions for targeted and two-account requests, unauthorized calls, strict boolean validation, invalid targeting, targeted rollback, and concurrent same-state retries. Confirmed the persisted flags and nine audit records with the expected account, agent IDs, and direction. Removed the temporary accounts and restored the test login.
+
+All 327 focused tests passed, and type checking passed.
+
+## Clone behavior and review follow-up
+
+Cloning an Answer Agent preserves the source agent’s saved Search Agent mode, including explicit off. The seeded browser check confirmed Test and Publish kept the clone and an ordinary saved-off edit off. A fresh agent saved with the server default on. [clearfeed/clearfeed-ui#5427](https://linear.app/clearfeed/review/app-13504-preserve-search-agent-mode-when-cloning-answer-agents-9214ab491684)
+
+The backend rejects multi-account requests with agent secondary IDs before looking up accounts. The bulk update includes both the account and agent ID filters, and tests assert that the locked read and write use the same transaction. Verified the SQL and both rollout directions on the seeded API. [clearfeed/app-server#9826](https://linear.app/clearfeed/review/app-13504-default-new-quix-agents-to-search-agent-mode-and-add-rollout-62d7cfa07438)","- [x] In the seeded Cloud UI, cloned a saved-off agent. Test sent the source ID and `false`; Publish sent and persisted `false` (#8).
+- [x] Tested and published an ordinary edit to the same agent (#5); it stayed off. Published a fresh agent (#9); the server default turned it on.
+- [x] Passed the full UI suite (335 suites and 2,516 tests), the UI type check, and the local production build.
+- [x] Independent Astra review found no issues in the UI diff or the backend contract it relies on.
+
+- [x] Published and reopened agents in the seeded Cloud UI. The baseline agent (#5) stored `false` and the updated default (#7) stored `true`.
+- [x] All 328 focused agent service, external agent service and Super Admin controller tests passed. Coverage includes both directions, strict boolean validation, access checks, scope, retries, and audit attribution.
+- [x] Type check passed.","### clearfeed/clearfeed-ui#5427: APP-13504 Preserve Search Agent mode when cloning Answer Agents
+Fixes [APP-13504](https://linear.app/clearfeed/issue/APP-13504/enable-search-agent-mode-by-default-for-new-quix-agents)
+
+## Context
+
+The Test panel uses the source Answer Agent's saved Search Agent mode. Clone Publish creates a new agent, so the new app-server default could make the published clone use a different mode. [Backend PR #9826](https://github.com/clearfeed/app-server/pull/9826)
+
+## Change
+
+Clone Publish passes through the source agent's saved mode, including explicit `false`. Fresh agents use the server default, and ordinary edits use the saved agent's setting.
+
+## Verification
+
+- [x] In the seeded Cloud UI, cloned a saved-off agent. Test sent the source ID and `false`; Publish sent and persisted `false` (#8).
+- [x] Tested and published an ordinary edit to the same agent (#5); it stayed off. Published a fresh agent (#9); the server default turned it on.
+- [x] Passed the full UI suite (335 suites and 2,516 tests), the UI type check, and the local production build.
+- [x] Independent Astra review found no issues in the UI diff or the backend contract it relies on.
+
+
+### clearfeed/app-server#9826: APP-13504 Default new Quix agents to Search Agent mode and add rollout API
+## Context
+
+Search Agent mode is the new default for Quix agents. ClearFeed operators also need to roll out the new flow to selected existing agents or multiple customer accounts. [APP-13504](https://linear.app/clearfeed/issue/APP-13504/enable-search-agent-mode-by-default-for-new-quix-agents)
+
+## Changes
+
+- Default new Quix agents and the Test panel for fresh drafts to Search Agent mode.
+- Set the flag for existing Quix agents with `POST /super-admin/api/agents/search-agent-mode`. Send `{""account_ids"":[42,43],""enabled"":true}` for an account-wide rollout. Set `enabled` to `false` to disable the mode. Either direction accepts `agent_secondary_ids` when the request specifies one account.
+- Apply the changes in one transaction, return the IDs changed per account, and audit the changes. Retrying skips agents that already match the requested state.
+- Reject agent IDs paired with multiple accounts before any account lookup. Scope the update by account and agent ID, and assert that the locked read and write share the same transaction.
+
+## Rollback
+
+For a targeted undo, use the same endpoint with `enabled: false` and the changed agent IDs from the rollout response. Send one targeted request per account. An account-wide disable applies to every Quix agent in the specified accounts.
+
+## Verification
+
+- [x] Published and reopened agents in the seeded Cloud UI. The baseline agent (#5) stored `false` and the updated default (#7) stored `true`.
+- [x] All 328 focused agent service, external agent service and Super Admin controller tests passed. Coverage includes both directions, strict boolean validation, access checks, scope, retries, and audit attribution.
+- [x] Type check passed.
+
+### Live clone and edit verification
+
+Tested both repos together in the seeded Cloud UI. Test sent the saved-off source ID and flag on the clone and an ordinary edit. Clone Publish sent explicit `false` and saved it on agent #8; editing and publishing agent #5 kept it off. A fresh agent omitted the flag and saved with it on (#9).
+
+The companion UI PR carries the source agent's saved flag on clone creation. Land it before the backend rollout to keep Test and Publish aligned. [UI PR #5427](https://github.com/clearfeed/clearfeed-ui/pull/5427)
+
+### Live Super Admin API verification
+
+Called app-server with actual Super Admin authentication and PostgreSQL on the seeded Cloud stack, using two temporary accounts with overlapping agent secondary IDs.
+
+- Checked that a regular account admin received `403` for both directions. Missing and non-boolean flags, ambiguous targeting, and invalid agent IDs were rejected. A targeted request with multiple account IDs returned `400` even when an account was missing.
+- Exercised targeted and account-wide requests in both directions. A targeted rollback preserved an agent that was enabled before the rollout. An account-wide disable cleared the flag for all Quix agents in the selected accounts.
+- Retried both directions, including two concurrent requests for the same agent and state. One applied the change and the other returned an empty change list.
+- Checked the stored flags and the nine expected audit records, including the account, changed agent IDs, and requested direction. The seed account, the non-Quix fixture and the agent's application-enabled flag retained their original state. Removed the temporary fixtures and restored the test login.
+
+<details>
+<summary>Generated SQL from the seeded API check</summary>
+
+```sql
+SELECT ""id"", ""account_id"", ""secondary_id"", ""search_agent_mode_enabled"" FROM ""ai_agents"" AS ""AiAgent"" WHERE ""AiAgent"".""account_id"" IN (8) AND ""AiAgent"".""agent_type"" = 'quix' AND ""AiAgent"".""secondary_id"" IN (12) ORDER BY ""AiAgent"".""id"" ASC FOR UPDATE;
+UPDATE ""ai_agents"" SET ""search_agent_mode_enabled""=$1,""updated_at""=$2 WHERE ""account_id"" IN (8) AND ""id"" IN (25); -- $1 = 't'
+UPDATE ""ai_agents"" SET ""search_agent_mode_enabled""=$1,""updated_at""=$2 WHERE ""account_id"" IN (8) AND ""id"" IN (25); -- $1 = 'f'
+```
+
+The scoped selection locks matching agent rows in primary-key order. The update binds the requested boolean and filters the write by both account ID and the changed agent IDs within the same transaction.
+
+</details>
+",,Sudarshan Sivakumar,https://linear.app/clearfeed/issue/APP-13504/enable-search-agent-mode-by-default-for-new-quix-agents
+APP-13424,Request to Increase Answer Lookup Section Limit for Bot,"## Agreed scope
+
+One account setting controls four sections independently across all agents. Agent description always has a fixed limit.
+
+| Section | Current | New default | Maximum |
+| -- | -- | -- | -- |
+| Agent description | 1,000 | 2,000 | 2,000 |
+| Restricted queries | 4,000 | 10,000 | 30,000 |
+| Predefined answers | 4,000 | 10,000 | 30,000 |
+| Answer lookup | 4,000 | 10,000 | 30,000 |
+| Response generation | 10,000 | 10,000 | 30,000 |
+
+### Account setting
+
+* Define `AI_AGENT_INSTRUCTION_MAX_LENGTH` in `settings/defaults.ts` as an integer with a default of 10,000. Allow values from 10,000 through 30,000 inclusive.
+* Use the existing `settings` table with source type `ACCOUNT`. Internal admins only need to add a row for accounts that require an override.
+* Keep this setting internal. The editor does not fetch the limit. No configuration UI, per-agent overrides or separate per-section settings in this scope.
+
+### Acceptance criteria and rollout
+
+* The backend enforces lengths on creation, Publish, Test and external API updates. The editor retains required-field and placeholder validation. On Publish or Test failure, show the section, submitted length and allowed maximum while preserving all edits. Accept values at the limit and reject values one character over it.
+* If the override is lowered, preserve existing text and allow unrelated edits. Apply the lower limit when the affected section is edited.
+* Test a representative 30,000-character Answer lookup with conversation history before enabling the 30,000 override for Wall Street Football. Check request size, model context, latency, cost and response quality. The five sections can hold up to 122,000 characters combined at the maximum setting.
+
+### Delivery
+
+* Deploy [clearfeed/app-server#9832](https://linear.app/clearfeed/review/app-13424-set-account-level-limits-for-answer-agent-instructions-9863523579a3) before [clearfeed/clearfeed-ui#5428](https://linear.app/clearfeed/review/app-13424-use-server-validation-for-answer-agent-instruction-lengths-f5dec250941b).
+* [clearfeed/clearfeed-mcp#47](https://linear.app/clearfeed/review/app-13424-let-the-backend-enforce-ai-agent-instruction-limits-3ec73d46d6f7) removes the five fixed instruction caps from `update_ai_agent` so account limits are enforced by the backend.
+* After MCP merge and release, bump `@clearfeed-ai/mcp` in app-server in a separate change. Include REST/hosted MCP parity coverage for 15,000 characters rejected at the default and accepted with an override. Hosted MCP keeps its old limits until that dependency update ships.
+
+**Estimated effort** is 1.5–2 engineering days including frontend, backend and testing.
+
+## Original customer request
+
+Anna Vyrostak inquired about increasing the Answer Lookup section's limit for the bot, which is currently capped at 4,000 symbols. She needs a larger limit, potentially 20,000 to 30,000 characters, to provide comprehensive instructions for the bot to conduct logical conversations with clients. Joydeep acknowledged the request and mentioned consulting with the Engineering team to explore options, promising to follow up on Monday.
+
+---
+
+Anna Vyrostak - Hi, is there a way to increase the Answer Lookup section’s limit for the bot? Now it can have up to 4k symbols, but I need much more to guide the bot on what to ask back/ tell in the conversation mode
+
+↪ Joydeep - Hi Anna - i will have to check with Engineering on how to raise it. Do you have a sense of how many characters maybe sufficient for your use case?
+
+↪ Anna Vyrostak - I’m not sure yet. Maybe 20-30k;
+The thing is that I need to teach the bot to have a logical conversation with a client, and due to this I need to add a lot of instructions, like, if they reply yes - ask that; if they reply no - do this.  And once I added the needed instructions for 1 type of request, I realized I utilized almost the whole limit
+
+↪ Joydeep - got it - i will have to discuss internally and get back. will do so on Monday since folks are out now.
+
+---
+
+This issue was created for the [request](<https://clearfeed.slack.com/archives/C0A88SN7BJM/p1797008883958859>) in Slack by Joydeep in [#clearfeed-wallstreetfootball](<https://clearfeed.slack.com/archives/C0A88SN7BJM>). **Note:** All public replies on this issue will be sent to Slack thread, and any replies sent on Slack will be posted here. View the thread in [triage](<https://clearfeed.slack.com/archives/C02RX64MPK2/p1797008887492659>).","- 19 Jest tests passed across agentInstructionValidation and aiAgentMcpTools.
+- Ran Chromium against a seeded Northstar account, Nest, PostgreSQL and local object storage. Captured the 4k rejection before editing either repo. Compared the full saved content after reload for both successful publishes.
+- Verified HTTP 400 messages on Publish and Test. Resubmitted the 30,001-character draft and checked the full payload both times.","### clearfeed/app-server#9832: APP-13424 Set account-level limits for answer agent instructions
+## Describe your changes
+
+[APP-13424](https://linear.app/clearfeed/issue/APP-13424) sets a fixed 2,000-character limit for Agent description. Restricted queries, Predefined answers, Answer lookup and Response generation each default to 10,000. The internal account setting `AI_AGENT_INSTRUCTION_MAX_LENGTH` accepts an integer from 10,000 to 30,000. Out-of-range values fall back to 10,000. Direct changes to the settings table can take a minute to reach cached reads.
+
+Create, dashboard and external updates, and Test now validate in the service. Unchanged sections survive a lower limit. Errors name the section, actual count and maximum before the agent runs. No migration or configuration UI. Deploy before [clearfeed-ui #5428](https://github.com/clearfeed/clearfeed-ui/pull/5428).
+
+## How has this been tested?
+
+- 258 tests passed in the AI agent service and external controller suites. Account isolation was tested with mocks.
+- Chromium against the seeded Northstar sandbox reproduced the old error before code changes. Checked successful writes after reload, error messages on Publish and Test, and draft retention.
+- Direct dashboard API calls accepted 2,000, 10,000 and 30,000 characters at the respective limits. After removing the override, changing the description preserved 30,000 saved characters and changing Answer lookup to 29,999 returned HTTP 400.
+- Before enabling the customer override, evaluate response quality, cost and latency with representative conversation history. No customer settings were changed.
+
+## Screenshots
+
+<details>
+<summary>Before change, Publish rejects 5,000 characters</summary>
+
+[![Before change, Publish rejects 5,000 characters](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/01-before.png?raw=true)](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/01-before.png)
+
+</details>
+
+<details>
+<summary>The same 5,000 characters publish and persist</summary>
+
+[![The same 5,000 characters publish and persist](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/02-published.png?raw=true)](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/02-published.png)
+
+</details>
+
+<details>
+<summary>Publish rejects 15,000 at the default limit</summary>
+
+[![Publish rejects 15,000 at the default limit](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/03-default.png?raw=true)](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/03-default.png)
+
+</details>
+
+<details>
+<summary>Test rejects 15,000 and keeps the draft</summary>
+
+[![Test rejects 15,000 and keeps the draft](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/04-test.png?raw=true)](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/04-test.png)
+
+</details>
+
+<details>
+<summary>With the account override, 15,000 publish and persist</summary>
+
+[![With the account override, 15,000 publish and persist](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/05-override.png?raw=true)](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/05-override.png)
+
+</details>
+
+<details>
+<summary>Publish rejects 30,001 with the override</summary>
+
+[![Publish rejects 30,001 with the override](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/06-maximum.png?raw=true)](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/06-maximum.png)
+
+</details>
+
+<details>
+<summary>Agent description still rejects 2,001</summary>
+
+[![Agent description still rejects 2,001](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/07-description.png?raw=true)](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/07-description.png)
+
+</details>
+
+
+
+### clearfeed/clearfeed-ui#5428: APP-13424 Use server validation for answer agent instruction lengths
+### Description
+
+[APP-13424](https://linear.app/clearfeed/issue/APP-13424) moves answer agent instruction length checks to the backend on Publish and Test. Remove the editor's fixed limits, including the input cap that silently truncated Agent description. Keep required fields and placeholder checks. Existing error handling shows the server message without clearing the draft.
+
+Deploy [app-server #9832](https://github.com/clearfeed/app-server/pull/9832) first. No settings UI or settings fetch is needed.
+
+### Test cases
+
+- 19 Jest tests passed across agentInstructionValidation and aiAgentMcpTools.
+- Ran Chromium against a seeded Northstar account, Nest, PostgreSQL and local object storage. Captured the 4k rejection before editing either repo. Compared the full saved content after reload for both successful publishes.
+- Verified HTTP 400 messages on Publish and Test. Resubmitted the 30,001-character draft and checked the full payload both times.
+
+### Screenshots
+
+<details>
+<summary>Before change, Publish rejects 5,000 characters</summary>
+
+[![Before change, Publish rejects 5,000 characters](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/01-before.png?raw=true)](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/01-before.png)
+
+</details>
+
+<details>
+<summary>The same 5,000 characters publish and persist</summary>
+
+[![The same 5,000 characters publish and persist](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/02-published.png?raw=true)](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/02-published.png)
+
+</details>
+
+<details>
+<summary>Publish rejects 15,000 at the default limit</summary>
+
+[![Publish rejects 15,000 at the default limit](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/03-default.png?raw=true)](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/03-default.png)
+
+</details>
+
+<details>
+<summary>Test rejects 15,000 and keeps the draft</summary>
+
+[![Test rejects 15,000 and keeps the draft](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/04-test.png?raw=true)](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/04-test.png)
+
+</details>
+
+<details>
+<summary>With the account override, 15,000 publish and persist</summary>
+
+[![With the account override, 15,000 publish and persist](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/05-override.png?raw=true)](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/05-override.png)
+
+</details>
+
+<details>
+<summary>Publish rejects 30,001 with the override</summary>
+
+[![Publish rejects 30,001 with the override](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/06-maximum.png?raw=true)](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/06-maximum.png)
+
+</details>
+
+<details>
+<summary>Agent description still rejects 2,001</summary>
+
+[![Agent description still rejects 2,001](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/07-description.png?raw=true)](https://github.com/clearfeed/clearfeed-ui/blob/bd14a3c072f856b696ad2760c351160389eff386/07-description.png)
+
+</details>
+
+
+",,Sudarshan Sivakumar,https://linear.app/clearfeed/issue/APP-13424/request-to-increase-answer-lookup-section-limit-for-bot

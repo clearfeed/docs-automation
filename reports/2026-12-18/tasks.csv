@@ -1,0 +1,2 @@
+Key,Decision,Branch,Status,PR URL,Files Changed,Validation,Open Question
+APP-13424,C,docs/APP-13424-answer-agent-instruction-limits,PR_DRAFT_RAISED,https://github.com/clearfeed/new-docs/pull/378,clearfeed-ai/ai-agents/build-ai-agents.md,npm install + npx honkit build passed; table and hint render in _book/clearfeed-ai/ai-agents/build-ai-agents.html; limits verified against app-server validateInstructionLengths and settings defaults,Hosted MCP keeps old fixed caps until the @clearfeed-ai/mcp bump ships; should the doc mention MCP updates once released?

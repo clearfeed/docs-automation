@@ -1,0 +1,18 @@
+Run Date,Key,Title,Linear URL,Source PRs,Decision,Doc PR Raised,Reason Not Raised,Doc PR URL,Doc PR Title,Doc PR Description,Branch,Files Changed,Validation,Open Question
+2026-12-18,APP-13546,Cloning a Quix agent with Search Agent mode off runs Test with mode on,https://linear.app/clearfeed/issue/APP-13546/cloning-a-quix-agent-with-search-agent-mode-off-runs-test-with-mode-on,https://github.com/clearfeed/clearfeed-ui/pull/5441,A,no,"No documentation needed: Bug fix (clearfeed-ui#5441): Test now sends the clone source's saved Search Agent mode, so it matches Publish. No visual change. Cloning Answer Agents isn't documented.",,,,,,,
+2026-12-18,APP-13504,Enable Search Agent mode by default for new Quix agents,https://linear.app/clearfeed/issue/APP-13504/enable-search-agent-mode-by-default-for-new-quix-agents,https://github.com/clearfeed/clearfeed-ui/pull/5427 https://github.com/clearfeed/app-server/pull/9826,NEEDS_CONFIRMATION,no,Needs confirmation (see Open Question),,,,,,,"New Answer Agents now default to Search Agent mode, which uses a separate search runtime and lets admins reference knowledge sources and tags with {{ in instructions. Existing agents change only through the internal Super Admin rollout API. QUESTION: Should Search Agent mode be documented publicly now, given it is the default only for new Answer Agents and ClearFeed rolls it out to existing agents? If yes: (1) Name the mode, or describe only the {{ knowledge source/tag references? (2) In Search Agent mode, is {{knowledge_base.search_knowledge_base}} still valid, or do source/tag references replace it? (3) Is the 'How the Agent Uses Your Instructions' flow (build-ai-agents.md:344-358) still accurate for this mode? (4) Can admins ask Support to switch it on or off for existing agents?"
+2026-12-18,APP-13424,Request to Increase Answer Lookup Section Limit for Bot,https://linear.app/clearfeed/issue/APP-13424/request-to-increase-answer-lookup-section-limit-for-bot,https://github.com/clearfeed/app-server/pull/9832 https://github.com/clearfeed/clearfeed-ui/pull/5428,C,yes (draft),,https://github.com/clearfeed/new-docs/pull/378,docs: APP-13424 Document per-section Answer Agent instruction limits,"## User-facing change
+Answer Agent instruction sections now have separate character limits. The ""Instruction Structure"" section previously listed only the 10,000-character Response generation limit. It now has a table of default limits: Agent description 2,000; Restricted queries, Predefined answers, Answer lookup and Response generation 10,000 each. It also explains that limits are checked on Test, Publish and API updates, that errors name the section and the maximum, and that ClearFeed Support can raise the non-description limits to up to 30,000 characters per account.
+
+## Files changed
+- `clearfeed-ai/ai-agents/build-ai-agents.md` (Instruction Structure)
+
+## Validation
+- Checked against app-server `ai-agent.service.ts` (`validateInstructionLengths`) and settings defaults (10,000 to 30,000 range).
+- `npx honkit build` succeeded; the table and hint render in `_book/clearfeed-ai/ai-agents/build-ai-agents.html`.
+- No other docs mention instruction character limits.
+
+Linear: https://linear.app/clearfeed/issue/APP-13424/request-to-increase-answer-lookup-section-limit-for-bot
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+",docs/APP-13424-answer-agent-instruction-limits,clearfeed-ai/ai-agents/build-ai-agents.md,npm install + npx honkit build passed; table and hint render in _book/clearfeed-ai/ai-agents/build-ai-agents.html; limits verified against app-server validateInstructionLengths and settings defaults,Hosted MCP keeps old fixed caps until the @clearfeed-ai/mcp bump ships; should the doc mention MCP updates once released?
